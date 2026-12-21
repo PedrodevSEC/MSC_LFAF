@@ -18,6 +18,8 @@ def create_app():
     app = Flask(__name__)
 
     app.config.from_object(Config)
+    if app.config["AGENT_TRANSPORT"] not in ("inline", "redis"):
+        raise ValueError("AGENT_TRANSPORT must be inline or redis")
     app.config["MAP_PROFILES"] = load_map_profiles()
     protocol = json.loads(os.getenv("SESSION_MAP_ORDER", "[]"))
     if not isinstance(protocol, list) or any(
@@ -69,6 +71,7 @@ def create_app():
     from models.heart_rate import HeartRate
     from models.game_event import GameEvent
     from models.adaptation_cycle import AdaptationCycle
+    from models.agent_event import AgentEvent
     from models.adaptation_decision import AdaptationDecision
 
     with app.app_context():

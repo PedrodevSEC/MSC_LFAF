@@ -20,3 +20,7 @@ class Config:
     ADAPTATION_ALLOW_INCREASE = (
         os.getenv("ADAPTATION_ALLOW_INCREASE", "true").lower() == "true"
     )
+
+    AGENT_TRANSPORT = os.getenv("AGENT_TRANSPORT", "inline")
+    REDIS_URL = os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0")
+    REDIS_STREAM_PREFIX = os.getenv("REDIS_STREAM_PREFIX", "lfaf:agents")

@@ -41,6 +41,8 @@ class AdaptationCycle(db.Model):
         }
         if self.map_command:
             payload.update(self.map_command.payload)
+            if payload.get("command") == "set_spider_parameters":
+                payload["intensity_level"] = self.map_command.level
         return payload
 
 
@@ -65,3 +67,17 @@ class MapAdaptationCommand(db.Model):
             .order_by(cls.decision_id.desc())
             .first()
         )
+
+
+class AdaptationDecisionAudit(db.Model):
+    """Evidência usada na avaliação, preservada mesmo após o ACK."""
+    __tablename__ = "adaptation_decision_audits"
+
+    decision_id = db.Column(
+        db.Integer,
+        db.ForeignKey("adaptation_decisions.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    policy_version = db.Column(db.String(40), nullable=False)
+    catalog_version = db.Column(db.String(80))
+    evidence = db.Column(db.JSON, nullable=False)

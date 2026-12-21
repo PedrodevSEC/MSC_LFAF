@@ -84,7 +84,7 @@ Flask
 PostgreSQL
 ```
 
-O Redis e a arquitetura multiagente já fazem parte do planejamento do sistema, mas ainda serão implementados nas próximas etapas.
+A API pode executar os agentes na própria requisição ou distribuir as etapas por Redis Streams. O modo Redis exige os consumidores descritos em Comunicação em tempo real.
 
 ---
 
@@ -607,7 +607,7 @@ Physiological State
 
 ### Arquitetura multiagente
 
-Posteriormente, os dados fisiológicos serão utilizados por agentes especializados:
+Os dados fisiológicos são processados por agentes especializados:
 
 ```text
               Heart Rate
@@ -633,7 +633,46 @@ Posteriormente, os dados fisiológicos serão utilizados por agentes especializa
 
 ### Comunicação em tempo real
 
-O Redis será utilizado futuramente para comunicação entre componentes e agentes, permitindo o processamento dos dados sem depender diretamente do banco como mecanismo de comunicação.
+O backend oferece dois modos. `inline` (padrão) mantém a avaliação síncrona.
+`redis` publica eventos em Redis Streams e executa cada etapa em um consumidor
+separado. A calibração inicial continua respondendo no POST de batimentos.
+Depois dela, o POST retorna `agents.status: queued` assim que grava as leituras
+e o evento no banco. A decisão chega pelo SSE.
+
+Para o modo Redis, inicie o serviço `redis` do Compose e configure na API e nos
+consumidores a mesma `DATABASE_URL`, `AGENT_TRANSPORT=redis` e `REDIS_URL`
+(padrão local `redis://127.0.0.1:6379/0`). Use o mesmo `REDIS_STREAM_PREFIX`
+em todo o ambiente e um prefixo distinto em cada ambiente ou teste.
+Escolha o modo antes de iniciar uma sessão. A API cria a tabela da outbox
+na inicialização, antes de iniciar os consumidores.
+No diretório `backend`, execute a API e abra quatro terminais:
+
+```text
+python agent_worker.py publisher
+python agent_worker.py monitoring
+python agent_worker.py emotion
+python agent_worker.py adaptation
+```
+
+A API ou um consumidor grava o evento na tabela `agent_events` na mesma
+transação das suas mudanças. O publicador envia ao Redis a referência do evento.
+Monitoramento consome `medicoes_registradas` e `decisao_confirmada` e publica
+`janela_analisada`; estimação publica `estimativa_atualizada`; adaptação
+publica `decisao_registrada`. A rota SSE lê o resultado e a decisão pendente
+no PostgreSQL, inclusive quando reconecta.
+
+Cada etapa marca o evento como processado na mesma transação do seu resultado
+e só então confirma no Redis. O consumidor recupera mensagens pendentes após
+15 segundos sem confirmação. A confirmação do Redis pertence à etapa; o ACK
+HTTP da Unity encerra o ciclo e permite usar novas amostras. O Compose guarda
+os dados do Redis em volume com AOF. Planeje retenção para a tabela de eventos
+e os streams antes de rodar sessões longas; esta configuração preserva
+as mensagens pendentes e não aplica descarte automático.
+
+Os testes podem rodar com `python -m unittest test_map_catalog test_ack_flow test_redis_agents`.
+Use `LFAF_TEST_REDIS_URL` para rodar com Redis real. Sem essa variável, instale
+`fakeredis==2.28.1` apenas no ambiente de teste. O teste usa SQLite de ensaio
+e um prefixo Redis exclusivo, independente do banco configurado para a API.
 
 ### Integração com Unity
 
@@ -665,9 +704,34 @@ para desativar o aumento automático.
 Cada conexão SSE aberta ocupa uma thread. Dimensione `API_THREADS` para
 as conexões simultâneas e reserve threads para receber batimentos e
 confirmações. O worker único mantém o barramento em memória acessível a
-todas as threads. Dentro de cada avaliação, os agentes continuam em
-sequência. O SSE também consulta o banco para recuperar decisões pendentes
+todas as threads. No modo inline, os agentes rodam na própria requisição.
+No modo Redis, os consumidores executam as etapas em processos separados. O SSE também consulta o banco para recuperar decisões pendentes
 quando o Unity reconecta.
+
+### Catálogo de comandos e histórico das decisões
+
+Os comandos dos cinco mapas integrados ficam em `backend/config/map_profiles.py`.
+O agente propõe a direção e o serviço resolve a ação no perfil da sessão.
+Os perfis de sala, estufa e labirinto usam configurações completas por nível.
+O Quarto à Noite aceita apenas a ação de redução.
+
+No porão (`spider_basement_01`), os níveis 0, 1 e 2 pedem duas, três e quatro
+aranhas. A cena inicia no nível 1. Cada passo muda apenas a quantidade. O
+comando `set_spider_parameters` ainda envia todos os campos exigidos pela
+Unity. Em sessões novas, escala 1, velocidade 0,08 m/s e distância mínima de
+1 m são fixas. Se uma sessão já aplicou um comando de catálogo anterior,
+os outros parâmetros desse último comando são preservados no passo seguinte.
+
+`adaptation_decisions` guarda a decisão final e o motivo.
+`adaptation_decision_audits` guarda a versão da política, o hash do perfil,
+a proposta original, a janela e os níveis anterior e solicitado. A janela
+inclui os IDs das amostras, preservados mesmo quando o ACK avança o cursor.
+`map_adaptation_commands` guarda o comando solicitado quando existe, e
+`adaptation_cycles` guarda o resultado e o nível confirmado no ACK. Uma
+decisão de manter também tem registro de auditoria, sem comando. O Flask
+cria a nova tabela na inicialização, preservando as decisões anteriores.
+O ACK atual confirma o nível; a quantidade efetivamente visível deve ser
+obtida dos recibos locais da Unity. A política fisiológica segue a mesma.
 
 ### Perfil do mapa `mapa_arac_tarefas`
 
@@ -813,7 +877,7 @@ As versões podem ser alteradas conforme a evolução do projeto.
 
 ### Planejado
 
-* [ ] Redis Pub/Sub
+* [x] Comunicação entre agentes com Redis Streams no modo `redis`
 * [ ] MonitoringAgent
 * [ ] Processamento fisiológico
 * [ ] EmotionAgent

@@ -13,6 +13,7 @@ from app.extensions import db
 from services.session_service import SessionService
 from services.heart_rate_service import HeartRateService
 from services.agent_service import AgentService
+from services.agent_streams import MEASUREMENTS, enqueue
 
 heart_rates_bp = Blueprint(
     "heart_rates",
@@ -119,11 +120,15 @@ def receive_heart_rate(session_id):
             measurements=measurements
         )
 
-        agent_service = AgentService()
-
-        agent_result = agent_service.process_measurements(
-            session=session,
-        )
+        if current_app.config["AGENT_TRANSPORT"] == "redis" and session.baseline_bpm is not None:
+            # A confirmação HTTP significa que a amostra e a notificação
+            # foram gravadas. A decisão é calculada pelos consumidores.
+            enqueue(session.id, MEASUREMENTS)
+            db.session.commit()
+            agent_result = {"status": "queued", "session_id": session.id, "adaptation": None}
+        else:
+            # A calibração mantém a resposta que o Flutter já usa.
+            agent_result = AgentService().process_measurements(session)
 
         return jsonify({
             "status": "ok",

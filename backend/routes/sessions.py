@@ -8,8 +8,10 @@ from flask import Blueprint, Response, current_app, jsonify, request
 
 from app.extensions import db
 from models.adaptation_cycle import AdaptationCycle
+from models.agent_event import AgentEvent
 from models.heart_rate import HeartRate
 
+from services.agent_streams import ACK, RESULT, enqueue
 from services.realtime_service import session_event_bus
 from services.session_service import SessionService, SessionStartConflict
 
@@ -136,8 +138,15 @@ def session_events(session_id):
         return jsonify({"error": "Session already finished"}), 409
 
     app = current_app._get_current_object()
+    redis_agents = app.config["AGENT_TRANSPORT"] == "redis"
+    last_result = (
+        db.session.query(db.func.max(AgentEvent.id))
+        .filter_by(session_id=session_id, kind=RESULT).scalar() or 0
+        if redis_agents else 0
+    )
 
     def generate():
+        result_cursor = last_result
         queue = session_event_bus.subscribe(session_id)
 
         try:
@@ -162,6 +171,17 @@ def session_events(session_id):
                             return
                         cycle = AdaptationCycle.latest(session_id)
                         command = cycle.command_payload() if cycle and cycle.pending else None
+                        results = []
+                        if redis_agents:
+                            events = (AgentEvent.query.filter_by(session_id=session_id, kind=RESULT)
+                                      .filter(AgentEvent.id > result_cursor)
+                                      .order_by(AgentEvent.id).limit(50).all())
+                            results = [(event.id, event.payload) for event in events]
+
+                    for event_id, result in results:
+                        result_cursor = event_id
+                        payload = json.dumps({"event": "agent_result", "session_id": session_id, "data": result})
+                        yield f"event: agent_result\ndata: {payload}\n\n"
 
                     next_check = monotonic() + 1
                     if command and command["decision_id"] != sent_decision_id:
@@ -246,6 +266,8 @@ def acknowledge_decision(session_id, decision_id):
         cycle.last_sample_id = db.session.query(db.func.max(HeartRate.id)).filter(
             HeartRate.session_id == session_id,
         ).scalar() or cycle.last_sample_id
+        if current_app.config["AGENT_TRANSPORT"] == "redis":
+            enqueue(session_id, ACK, {"decision_id": decision_id})
         db.session.commit()
     elif cycle.outcome != outcome or cycle.applied_intensity != intensity:
         return jsonify({"error": "Conflicting acknowledgement"}), 409

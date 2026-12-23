@@ -56,6 +56,7 @@ def create_app():
     db.init_app(app)
 
     from models.map import Map
+    from models.map_scene import MapScene
     from models.user import User
     from models.phobia import Phobia
     from models.session import Session
@@ -68,6 +69,7 @@ def create_app():
     with app.app_context():
         db.create_all()
         Map.seed_empty_catalog()
+        MapScene.seed_basement()
 
     from routes.health import health_bp
     from routes.sessions import sessions_bp

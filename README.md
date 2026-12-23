@@ -948,3 +948,34 @@ A suíte usa SQLite temporário em memória e uma ordem de quatro mapas
 exclusiva dos fixtures, sem acessar o banco configurado na implantação.
 Ela cobre o cadastro relacional, a sequência 1–4, retomada, rejeições, participantes independentes
 e bloqueio de batimentos fora da etapa autorizada.
+
+
+### Duas cenas na sessão do Porão
+
+O mapa `spider_basement_01` continua sendo a etapa 4 do protocolo. A tabela
+`map_scenes` cadastra suas cenas: `basement_intro` (Sala TV - Porao Adaptativo,
+ordem 1, preparation) e `basement` (Porao Adaptativo, ordem 2, exposure).
+Consulte `GET /maps/spider_basement_01/scenes`.
+
+Em bancos existentes, execute `database/migrations/002_map_scenes.sql` antes
+de publicar esta versão: `create_all` não adiciona a coluna em tabelas existentes.
+A migração acrescenta `game_events.scene_id`, preservando os registros anteriores.
+
+A Unity envia `scene_entered`, `scene_exited` e `scene_transition` por
+`POST /sessions/{session_id}/game-events`. Cada evento contém `event_id`,
+`event_type`, `occurred_at` UTC e `data` com `map_id`, `scene_key`, `scene_name`,
+`phase`, `run_id` e, na transição, `target_scene_key`. O servidor valida a cena
+contra o mapa da sessão e associa sua chave estrangeira `scene_id`.
+O mesmo evento reenviado retorna 200 sem duplicação; a primeira gravação retorna 201.
+
+A passagem sala > porão > sala mantém o ID interno devolvido por `/sessions`.
+Esse ID não é o número 4 da etapa: configure a Unity com o ID da execução.
+A troca não chama `/sessions` nem `/finish`. O celular continua enviando
+`heart-rate` ao mesmo ID, independentemente da cena ativa.
+
+O registrador da Unity sobrevive à troca aditiva, guarda uma cópia JSONL local
+e reenvia a fila com os mesmos IDs após falha de rede durante a execução.
+A recuperação automática dessa fila após fechar o aplicativo ainda não está implementada.
+
+Validação: `python -m unittest test_session_protocol test_basement_scenes -v`
+no diretório backend. Usa SQLite isolado, sem gravar participantes no Neon.

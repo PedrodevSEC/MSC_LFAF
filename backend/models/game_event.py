@@ -14,6 +14,7 @@ class GameEvent(db.Model):
     session_id = db.Column(
         db.Integer, db.ForeignKey("sessions.id", ondelete="CASCADE"), nullable=False
     )
+    scene_id = db.Column(db.Integer, db.ForeignKey("map_scenes.id"), nullable=True)
     event_id = db.Column(db.String(100), nullable=False)
     event_type = db.Column(db.String(100), nullable=False)
     occurred_at = db.Column(db.DateTime, nullable=False)
@@ -24,6 +25,7 @@ class GameEvent(db.Model):
         return {
             "id": self.id,
             "session_id": self.session_id,
+            "scene_id": self.scene_id,
             "event_id": self.event_id,
             "event_type": self.event_type,
             "occurred_at": self.occurred_at.replace(tzinfo=timezone.utc).isoformat(),

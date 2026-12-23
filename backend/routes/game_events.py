@@ -5,6 +5,7 @@ from flask import Blueprint, jsonify, request
 
 from app.extensions import db
 from models.game_event import GameEvent
+from models.map_scene import MapScene
 from services.session_service import SessionService
 
 
@@ -54,8 +55,32 @@ def record_game_event(session_id):
     if session.ended_at is not None:
         return jsonify({"error": "Session already finished"}), 409
 
+    scene = None
+    if event_type in ("scene_entered", "scene_exited", "scene_transition"):
+        if data.get("map_id") != session.map_name:
+            return jsonify({"error": "Scene event belongs to a different map"}), 409
+        fields = ["scene_key", "scene_name", "phase"]
+        if event_type == "scene_transition":
+            fields.append("target_scene_key")
+        if any(not isinstance(data.get(field), str) or not data[field] for field in fields):
+            return jsonify({"error": "Scene events require scene identifiers, name and phase"}), 400
+        scene = MapScene.query.filter_by(
+            map_id=session.map_id, scene_key=data.get("scene_key")
+        ).first()
+        if scene is None:
+            return jsonify({"error": "Scene is not registered for this session map"}), 400
+        if data.get("scene_name") != scene.unity_scene_name or data.get("phase") != scene.phase:
+            return jsonify({"error": "Scene name or phase does not match the registered scene"}), 400
+        if event_type == "scene_transition":
+            target = MapScene.query.filter_by(
+                map_id=session.map_id, scene_key=data.get("target_scene_key")
+            ).first()
+            if target is None or target.id == scene.id:
+                return jsonify({"error": "Invalid transition target for this map"}), 400
+
     event = GameEvent(
         session_id=session_id,
+        scene_id=scene.id if scene else None,
         event_id=event_id,
         event_type=event_type,
         occurred_at=occurred_at,

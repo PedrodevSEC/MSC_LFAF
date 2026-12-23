@@ -10,6 +10,7 @@ from app.extensions import db
 from models.adaptation_cycle import AdaptationCycle
 from models.agent_event import AgentEvent
 from models.heart_rate import HeartRate
+from models.session_closure import SessionClosure
 
 from services.agent_streams import ACK, RESULT, enqueue
 from services.realtime_service import session_event_bus
@@ -380,6 +381,10 @@ def finish_session(session_id):
         return jsonify({
             "error": "Session not found"
         }), 404
+
+    closure = db.session.get(SessionClosure, session_id)
+    if closure is not None and not (closure.app_ready and closure.unity_ready):
+        return jsonify({"error": "Wait for app and Unity closure confirmations"}), 409
 
     if session.ended_at is None:
         session = SessionService.finish_session(session)

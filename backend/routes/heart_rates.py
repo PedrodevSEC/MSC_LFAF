@@ -8,6 +8,7 @@ from flask import (
 )
 
 from app.extensions import db
+from models.session_closure import SessionClosure, MeasurementBatch
 
 
 from services.session_service import SessionService, SessionStartConflict, SessionProtocolUnavailable
@@ -76,6 +77,21 @@ def receive_heart_rate(session_id):
             "error": "Session not found"
         }), 404
 
+    data = request.get_json(silent=True)
+    batch_id = data.get("batch_id") if isinstance(data, dict) else None
+    if batch_id is not None:
+        if not isinstance(batch_id, str) or not batch_id or len(batch_id) > 100:
+            return jsonify({"error": "Invalid batch_id"}), 400
+        existing = db.session.get(MeasurementBatch, (session_id, batch_id))
+        if existing is not None:
+            if existing.payload != data.get("measurements"):
+                return jsonify({"error": "batch_id already used with different measurements"}), 409
+            return jsonify({"status": "ok", "session_id": session_id,
+                            "received": existing.received, "duplicate": True}), 200
+    closure = db.session.get(SessionClosure, session_id)
+    if closure is not None and closure.app_ready:
+        return jsonify({"error": "Collection already drained"}), 409
+
     if session.ended_at is not None:
         return jsonify({
             "error": "Session already finished"
@@ -131,6 +147,11 @@ def receive_heart_rate(session_id):
             session_id=session_id,
             measurements=measurements
         )
+
+        if batch_id is not None:
+            db.session.add(MeasurementBatch(session_id=session_id, batch_id=batch_id,
+                payload=measurements, received=len(heart_rates)))
+            db.session.flush()
 
         if current_app.config["AGENT_TRANSPORT"] == "redis" and session.baseline_bpm is not None:
             # A confirmação HTTP significa que a amostra e a notificação

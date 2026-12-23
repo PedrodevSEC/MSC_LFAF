@@ -55,6 +55,7 @@ def create_app():
 
     db.init_app(app)
 
+    from models.session_closure import SessionClosure, MeasurementBatch
     from models.map import Map
     from models.map_scene import MapScene
     from models.user import User
@@ -71,6 +72,8 @@ def create_app():
         Map.seed_empty_catalog()
         MapScene.seed_basement()
 
+    from routes.closures import closures_bp
+    from routes.participants import participants_bp
     from routes.health import health_bp
     from routes.sessions import sessions_bp
     from routes.heart_rates import heart_rates_bp
@@ -78,6 +81,8 @@ def create_app():
     from routes.maps import maps_bp
     from routes.lobby import lobby_bp
     
+    app.register_blueprint(closures_bp)
+    app.register_blueprint(participants_bp)
     app.register_blueprint(health_bp)
     app.register_blueprint(sessions_bp)
     app.register_blueprint(heart_rates_bp)

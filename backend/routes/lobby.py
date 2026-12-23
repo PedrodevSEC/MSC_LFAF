@@ -1,6 +1,8 @@
 from flask import Blueprint, jsonify
 
 from models.map_scene import MapScene
+from models.session_closure import SessionClosure
+from app.extensions import db
 from models.user import User
 from services.session_service import SessionService, SessionStartConflict, SessionProtocolUnavailable
 
@@ -42,6 +44,10 @@ def active_session(user_id):
         return jsonify(identity | {"collection_allowed": False,
             "status": "protocol_completed" if expected is None else "waiting_for_app",
             "expected_section": expected})
+
+    if db.session.get(SessionClosure, session.id) is not None:
+        return jsonify(identity | {"collection_allowed": False, "status": "closing",
+                                   "session_id": session.id, "map_id": session.map_name, "section": session.section})
 
     if session.map_name == "spider_basement_01":
         first = MapScene.query.filter_by(map_id=session.map_id).order_by(MapScene.stage_order).first()

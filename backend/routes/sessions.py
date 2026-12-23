@@ -13,7 +13,7 @@ from models.heart_rate import HeartRate
 
 from services.agent_streams import ACK, RESULT, enqueue
 from services.realtime_service import session_event_bus
-from services.session_service import SessionService, SessionStartConflict
+from services.session_service import SessionService, SessionStartConflict, SessionProtocolUnavailable
 
 
 sessions_bp = Blueprint(
@@ -29,7 +29,7 @@ def create_session():
     tags:
       - Sessions
     summary: Abre ou retoma uma sessão
-    description: Retoma a sessão ativa ou abre a próxima etapa do protocolo.
+    description: Valida nome e etapa de 1 a 4 e libera coleta no mapa definido pelo servidor.
     consumes:
       - application/json
     parameters:
@@ -40,14 +40,17 @@ def create_session():
           type: object
           required:
             - user_name
+            - section
           properties:
             user_name:
               type: string
               example: joao
-            map_id:
-              type: string
-              example: mapa_arac_tarefas
-              description: Mapa explícito com perfil configurado no backend.
+            section:
+              type: integer
+              minimum: 1
+              maximum: 4
+              example: 2
+              description: Número da sessão do participante, e não o session_id global.
     responses:
       200:
         description: Sessão ativa retomada.
@@ -57,6 +60,10 @@ def create_session():
         description: Body inválido ou user_name ausente.
       404:
         description: Usuário ou vínculo não encontrado.
+      409:
+        description: Etapa concluída, fora de ordem ou histórico incompatível.
+      503:
+        description: Ordem dos quatro mapas ainda não configurada.
       500:
         description: Erro interno ao criar a sessão.
     """
@@ -64,60 +71,73 @@ def create_session():
 
     if not isinstance(data, dict) or not data:
         return jsonify({
-            "error": "Request body is required"
+            "error": "Request body is required", "collection_allowed": False
         }), 400
 
     user_name = data.get("user_name")
 
     if not isinstance(user_name, str) or not user_name.strip():
         return jsonify({
-            "error": "user_name is required"
+            "error": "user_name is required", "collection_allowed": False
         }), 400
 
-    map_id = data.get("map_id")
-    if map_id is not None and (
-        not isinstance(map_id, str)
-        or (
-            map_id not in current_app.config["MAP_PROFILES"]
-            and map_id not in current_app.config["SESSION_MAP_ORDER"]
-        )
-    ):
-        return jsonify({"error": "Map profile is unavailable"}), 400
+    section = data.get("section")
+    if type(section) is not int or not 1 <= section <= 4:
+        return jsonify({
+            "error": "section must be an integer from 1 to 4",
+            "collection_allowed": False,
+        }), 400
+    if "map_id" in data or "map_name" in data:
+        return jsonify({
+            "error": "The backend selects the map. Send only user_name and section.",
+            "collection_allowed": False,
+        }), 400
 
     try:
 
         session, created = SessionService.create_session(
-            user_name=user_name,
-            map_id=map_id,
-            protocol=current_app.config["SESSION_MAP_ORDER"],
+            user_name=user_name.strip(),
+            section=section,
         )
 
         return jsonify({
             "id": session.id,
             "session_id": session.id,
+            "collection_allowed": True,
             "user_id": session.user_id,
             "user_name": session.user.name,
             "section": session.section,
             "map_name": session.map_name,
             "map_id": session.map_name,
+            "map_record_id": session.map_id,
             "phobia": session.phobia.name,
             "started_at": session.started_at.isoformat()
         }), 201 if created else 200
 
     except SessionStartConflict as e:
-        return jsonify({"error": str(e)}), 409
+        db.session.rollback()
+        return jsonify({
+            "error": str(e),
+            "error_code": e.code,
+            "expected_section": e.expected_section,
+            "collection_allowed": False,
+        }), 409
+    except SessionProtocolUnavailable as e:
+        db.session.rollback()
+        return jsonify({"error": str(e), "collection_allowed": False}), 503
 
     except ValueError as e:
-
+        db.session.rollback()
         return jsonify({
-            "error": str(e)
+            "error": str(e), "collection_allowed": False
         }), 404
 
     except Exception as e:
-
+        db.session.rollback()
+        current_app.logger.exception("Error opening a collection session")
         return jsonify({
             "error": "Error creating session",
-            "details": str(e)
+            "collection_allowed": False
         }), 500
 
 @sessions_bp.route(
@@ -316,7 +336,10 @@ def get_session(session_id):
         "user_id": session.user_id,
         "user_name": session.user.name,
         "section": session.section,
+        "section": session.section,
         "map_name": session.map_name,
+        "map_id": session.map_name,
+        "map_record_id": session.map_id,
         "phobia": session.phobia.name,
         "started_at": session.started_at.isoformat(),
         "ended_at": (

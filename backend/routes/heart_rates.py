@@ -10,7 +10,7 @@ from flask import (
 from app.extensions import db
 
 
-from services.session_service import SessionService
+from services.session_service import SessionService, SessionStartConflict, SessionProtocolUnavailable
 from services.heart_rate_service import HeartRateService
 from services.agent_service import AgentService
 from services.agent_streams import MEASUREMENTS, enqueue
@@ -80,6 +80,18 @@ def receive_heart_rate(session_id):
         return jsonify({
             "error": "Session already finished"
         }), 400
+
+    try:
+        SessionService.validate_collection(session)
+    except SessionStartConflict as error:
+        db.session.rollback()
+        return jsonify({
+            "error": str(error), "error_code": error.code,
+            "collection_allowed": False,
+        }), 409
+    except SessionProtocolUnavailable as error:
+        db.session.rollback()
+        return jsonify({"error": str(error), "collection_allowed": False}), 503
 
     data = request.get_json(silent=True)
 

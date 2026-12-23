@@ -1,3 +1,4 @@
+import os
 from flask import Blueprint, jsonify
 from sqlalchemy import text
 
@@ -56,7 +57,8 @@ def health():
         return jsonify({
             "status": "ok",
             "project": "LFAF",
-            "version": "0.3",
+            "version": "0.4",
+            "build": os.getenv("RENDER_GIT_COMMIT", "local"),
             "database": "connected"
         })
 
@@ -65,7 +67,8 @@ def health():
         return jsonify({
             "status": "error",
             "project": "LFAF",
-            "version": "0.3",
+            "version": "0.4",
+            "build": os.getenv("RENDER_GIT_COMMIT", "local"),
             "database": "disconnected",
             "error": str(error)
         }), 500

@@ -23,6 +23,11 @@ class Session(db.Model):
         nullable=False
     )
 
+    # map_name é o identificador histórico usado no contrato da Unity.
+    # O vínculo relacional é preenchido ao abrir a sessão ou pela migração.
+    map_id = db.Column(db.Integer, db.ForeignKey("maps.id"), index=True)
+    map = db.relationship("Map")
+
     map_name = db.Column(
         db.String(150),
         nullable=False

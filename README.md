@@ -364,38 +364,83 @@ Resposta:
 
 ---
 
-## Abrir ou retomar sessão
+## Autorizar a coleta de uma das quatro sessões
 
-O Flutter envia o nome cadastrado do voluntário.
+O aplicativo envia o nome cadastrado e o número da sessão do participante.
+Use `section` como inteiro entre 1 e 4. O servidor escolhe o mapa.
 
 ```http
 POST /sessions
 ```
 
 ```json
-{"user_name":"teste_neon"}
+{"user_name":"Pedro","section":2}
 ```
 
-A API retorna HTTP 201 ao criar a sessão e HTTP 200 ao retomar uma sessão
-aberta. A resposta inclui `session_id`, `section` e `map_id`. O Flutter
-e o Unity usam o mesmo `session_id`. O Unity usa `map_id` para carregar o mapa.
+A resposta autorizada retorna HTTP 201 ao criar ou HTTP 200 ao retomar a
+mesma etapa aberta. Inclui `collection_allowed: true`, `section`,
+`session_id` e `map_id`. Por exemplo, a segunda sessão de Pedro pode
+corresponder ao `session_id` interno 15. Maria também tem sua própria
+sessão número 2, com outro identificador interno.
 
-Para definir a ordem das etapas, configure no ambiente do backend:
+Depois da autorização, o app envia os batimentos para
+`POST /sessions/{session_id}/heart-rate`. A Unity usa o mesmo ID interno
+para SSE e ACK. O `map_id` devolvido corresponde à configuração do servidor.
+O cliente deve aguardar a autorização antes de iniciar a coleta.
 
-```dotenv
-SESSION_MAP_ORDER='["mapa_arac_tarefas"]'
-```
+A tabela `maps` no PostgreSQL define a ordem do protocolo:
 
-O valor é uma lista JSON, com um ID de mapa por etapa. No painel do Render,
-cole o JSON sem as aspas simples externas. Acrescente os próximos mapas na
-ordem em que devem ser executados. Com o protocolo configurado, uma etapa
-concluída não é repetida e a API responde HTTP 409 quando o voluntário já
-concluiu a última. Sem a variável, a API mantém a seleção anterior de mapas
-por etapa. Sessões existentes continuam registradas com sua etapa e mapa.
+| session_number | name | map_key |
+|---|---|---|
+| 1 | Bancada de Puzzles | `spider_puzzles_01` |
+| 2 | Labirinto | `spider_maze_01` |
+| 3 | Quarto à Noite | `spider_night_room_01` |
+| 4 | Porão | `spider_basement_01` |
 
-Quando o jogo terminar, o Unity chama `POST /sessions/{id}/finish`. A próxima
-abertura avança uma etapa. Repetir a chamada de encerramento retorna o horário
-já registrado.
+`GET /maps` devolve a ordem cadastrada e indica se há perfil de adaptação
+disponível. O backend consulta a tabela ao autorizar ou retomar a coleta.
+`SESSION_MAP_ORDER` deixa de controlar a ordem. A configuração Python
+`config/session_protocol.py` serve para preencher bancos novos.
+
+Ao abrir a sessão, `sessions.map_id` referencia `maps.id`. Os campos
+`section` e `map_name` preservam a etapa e o identificador usado na execução.
+A resposta da API mantém `map_id` como string para a Unity e inclui
+`map_record_id` como identificador relacional. A tabela precisa ter as
+posições 1, 2, 3 e 4. Mapas históricos podem ter `session_number` nulo.
+Históricos incompatíveis com a ordem do estudo são recusados para nova
+coleta e continuam disponíveis para análise.
+
+Para atualizar um banco existente, execute primeiro
+`database/migrations/001_maps.sql` no banco conectado à API. A migração
+cria o cadastro, vincula sessões antigas pelo `map_name`, adiciona a chave
+estrangeira e verifica os vínculos em uma transação. O nome do mapa antigo
+é preservado, inclusive quando ele não faz parte do protocolo atual.
+A coluna relacional aceita nulos para permitir a transição enquanto a
+versão anterior ainda está atendendo. A versão nova preenche o vínculo ao
+criar sessões. Depois do deploy, a consulta final da migração permite
+conferir se todas as sessões têm vínculo.
+
+A Bancada de Puzzles está registrada para coleta e progressão. Seu controle
+de exposição ainda é local na Unity. Até que receba um executor remoto,
+o backend mantém a intensidade quando não há perfil executável desse mapa.
+
+Para começar a etapa 2, a etapa 1 precisa estar concluída. A mesma regra
+vale até a etapa 4. Uma etapa aberta pode ser retomada sem criar outra linha
+no banco. Uma etapa concluída responde HTTP 409 com
+`collection_allowed: false`. Em conflito de ordem, `expected_section`
+indica a etapa que pode ser aberta ou retomada. Nome desconhecido retorna
+404; nome ambíguo, histórico incompatível ou etapa fora de ordem retornam
+409; número inválido ou tentativa de escolher `map_id` pelo app retorna 400.
+
+Ao encerrar a execução, registre a conclusão com
+`POST /sessions/{session_id}/finish`. O backend usa essa conclusão para
+autorizar o próximo número; receber o ACK de uma adaptação não conclui
+a sessão. Sessões encerradas ou fora do protocolo também não recebem
+novos batimentos. A validação considera as etapas de cada participante.
+Históricos antigos com lacunas, duplicatas, sobreposição ou mapas divergentes
+precisam ser revisados antes de continuar. Eles são preservados.
+Esta autorização valida a etapa experimental; identificação apenas por
+nome não é um mecanismo de autenticação.
 
 ---
 
@@ -747,8 +792,9 @@ ARAC_TAREFAS_INITIAL_LEVEL=1
 
 O índice inicial começa em zero e deve corresponder ao estado em que o
 Unity inicia o mapa. Mantenha a lista e a ordem dos níveis durante a sessão.
-Selecione o mapa no `POST /sessions` com
-`{"user_name":"joao","map_id":"mapa_arac_tarefas"}`.
+Inclua esse mapa na posição correspondente de `SESSION_MAP_ORDER`.
+O aplicativo envia `{"user_name":"joao","section":1}` para a primeira etapa;
+o servidor resolve o mapa da posição solicitada.
 
 O agente avança ou recua um nível por decisão. Nesse mapa, o Unity deve
 usar `data.command` e `data.parameters` do evento `intensity_change` para
@@ -894,3 +940,11 @@ As versões podem ser alteradas conforme a evolução do projeto.
 O LFAF está sendo desenvolvido como parte de uma pesquisa de **Mestrado em Modelagem Computacional**, com foco na aplicação de sistemas multiagentes e dados fisiológicos para apoiar a adaptação de experiências de exposição em realidade virtual.
 
 O backend deste repositório constitui a infraestrutura responsável pela comunicação, gerenciamento das sessões experimentais e persistência dos dados utilizados pelo framework.
+
+### Teste da sequência de coleta
+
+Execute `python -m unittest test_session_protocol -v` no diretório backend.
+A suíte usa SQLite temporário em memória e uma ordem de quatro mapas
+exclusiva dos fixtures, sem acessar o banco configurado na implantação.
+Ela cobre o cadastro relacional, a sequência 1–4, retomada, rejeições, participantes independentes
+e bloqueio de batimentos fora da etapa autorizada.

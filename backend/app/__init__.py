@@ -1,6 +1,3 @@
-import json
-import os
-
 from flask import Flask
 from dotenv import load_dotenv
 from flasgger import Swagger
@@ -21,13 +18,6 @@ def create_app():
     if app.config["AGENT_TRANSPORT"] not in ("inline", "redis"):
         raise ValueError("AGENT_TRANSPORT must be inline or redis")
     app.config["MAP_PROFILES"] = load_map_profiles()
-    protocol = json.loads(os.getenv("SESSION_MAP_ORDER", "[]"))
-    if not isinstance(protocol, list) or any(
-        not isinstance(map_id, str) or not map_id.strip() or len(map_id) > 150
-        for map_id in protocol
-    ):
-        raise ValueError("SESSION_MAP_ORDER must be a JSON list of map IDs")
-    app.config["SESSION_MAP_ORDER"] = protocol
     if app.config["ADAPTATION_WINDOW_SAMPLES"] < 1:
         raise ValueError("ADAPTATION_WINDOW_SAMPLES must be positive")
     app.config["SWAGGER"] = {
@@ -65,6 +55,7 @@ def create_app():
 
     db.init_app(app)
 
+    from models.map import Map
     from models.user import User
     from models.phobia import Phobia
     from models.session import Session
@@ -76,15 +67,18 @@ def create_app():
 
     with app.app_context():
         db.create_all()
+        Map.seed_empty_catalog()
 
     from routes.health import health_bp
     from routes.sessions import sessions_bp
     from routes.heart_rates import heart_rates_bp
     from routes.game_events import game_events_bp
+    from routes.maps import maps_bp
     
     app.register_blueprint(health_bp)
     app.register_blueprint(sessions_bp)
     app.register_blueprint(heart_rates_bp)
     app.register_blueprint(game_events_bp)
+    app.register_blueprint(maps_bp)
 
     return app

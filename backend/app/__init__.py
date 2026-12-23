@@ -76,11 +76,13 @@ def create_app():
     from routes.heart_rates import heart_rates_bp
     from routes.game_events import game_events_bp
     from routes.maps import maps_bp
+    from routes.lobby import lobby_bp
     
     app.register_blueprint(health_bp)
     app.register_blueprint(sessions_bp)
     app.register_blueprint(heart_rates_bp)
     app.register_blueprint(game_events_bp)
     app.register_blueprint(maps_bp)
+    app.register_blueprint(lobby_bp)
 
     return app

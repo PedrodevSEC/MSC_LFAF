@@ -979,3 +979,29 @@ A recuperação automática dessa fila após fechar o aplicativo ainda não est�
 
 Validação: `python -m unittest test_session_protocol test_basement_scenes -v`
 no diretório backend. Usa SQLite isolado, sem gravar participantes no Neon.
+
+
+### Lobby da Unity e sessão já autorizada no app
+
+`GET /lobby/users` lista somente `user_id` e `user_name` dos participantes
+cadastrados com Aracnofobia/Arachnophobia. O ID distingue nomes repetidos.
+`GET /lobby/users/{user_id}/active-session` consulta a execução ativa, validando
+o histórico contra a ordem de mapas do banco. Não abre, retoma ou encerra sessão.
+Quem inicia a coleta continua sendo o app por `POST /sessions`.
+
+Sem execução ativa: `collection_allowed:false`, `status:waiting_for_app` e
+`expected_section`. Ao concluir as quatro, status `protocol_completed`.
+Histórico incompatível retorna 409; protocolo ausente retorna 503.
+Com execução válida, a resposta contém `user_id`, `user_name`, `session_id`,
+`section`, `map_id`, `map_name`, `entry_scene`, status `authorized` e
+`collection_allowed:true`. O Porão usa a primeira cena de `map_scenes`.
+
+A Unity consulta o participante selecionado a cada 5 segundos e confere a
+mesma autorização antes do teletransporte. Oculta os outros mapas e bloqueia
+entrada em falha de rede, sessão encerrada ou cena ausente da build.
+O ID é guardado em memória, sem alterar os assets. Sala da TV e porão usam
+essa identidade para SSE, ACK e eventos, enquanto o app continua coletando.
+Esses dados autorizam o mapa; não afirmam que o sensor está conectado naquele instante.
+
+Execute `python -m unittest test_session_protocol test_basement_scenes test_lobby -v`
+para verificar os contratos em banco isolado.

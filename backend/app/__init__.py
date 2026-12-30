@@ -55,6 +55,7 @@ def create_app():
 
     db.init_app(app)
 
+    from models.baseline_attempt import BaselineAttempt, BaselineSample
     from models.session_closure import SessionClosure, MeasurementBatch
     from models.map import Map
     from models.map_scene import MapScene
@@ -71,7 +72,14 @@ def create_app():
         db.create_all()
         Map.seed_empty_catalog()
         MapScene.seed_basement()
+        if app.config["BASELINE_PROTOCOL_ENABLED"]:
+            from services.baseline_service import seed
+            for active in Session.query.filter_by(ended_at=None).with_for_update().all():
+                if active.map_name in ("spider_puzzles_01","spider_maze_01","spider_night_room_01","spider_basement_01"):
+                    seed(active.id)
+            db.session.commit()
 
+    from routes.baseline import baseline_bp
     from routes.closures import closures_bp
     from routes.participants import participants_bp
     from routes.health import health_bp
@@ -81,6 +89,7 @@ def create_app():
     from routes.maps import maps_bp
     from routes.lobby import lobby_bp
     
+    app.register_blueprint(baseline_bp)
     app.register_blueprint(closures_bp)
     app.register_blueprint(participants_bp)
     app.register_blueprint(health_bp)

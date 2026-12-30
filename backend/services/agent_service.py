@@ -7,6 +7,7 @@ from app.extensions import db
 from config.map_profiles import catalog_version, resolve_map_command
 from models.adaptation_cycle import AdaptationCycle, AdaptationDecisionAudit, MapAdaptationCommand
 from models.heart_rate import HeartRate
+from models.baseline_attempt import BaselineAttempt
 from models.adaptation_decision import AdaptationDecision
 
 from agents.monitoring_agent import MonitoringAgent
@@ -40,6 +41,10 @@ class AgentService:
         return response
 
     def prepare_window(self, session):
+
+        baseline_attempt = BaselineAttempt.latest(session.id)
+        if baseline_attempt is not None and baseline_attempt.status != "exposure":
+            return None, {"status":"awaiting_valid_baseline_and_exposure", "session_id":session.id,"adaptation":None}
 
         # 1. Estabelecer a referência fisiológica inicial.
         if session.baseline_bpm is None:
@@ -111,7 +116,10 @@ class AgentService:
             HeartRate.session_id == session.id,
             HeartRate.bpm.between(30, 220),
         )
-        if session.baseline_completed_at:
+        if baseline_attempt is not None:
+            query = query.filter(HeartRate.id > baseline_attempt.exposure_after_sample_id,
+                                 HeartRate.timestamp > baseline_attempt.exposed_at)
+        elif session.baseline_completed_at:
             query = query.filter(HeartRate.timestamp > session.baseline_completed_at)
         elif not cycle:
             query = query.order_by(HeartRate.id).offset(session.baseline_samples_count)

@@ -2,6 +2,7 @@ from app.extensions import db
 from models.session import Session
 from models.map import Map
 from models.user import User
+from services import baseline_service
 
 
 class SessionStartConflict(Exception):
@@ -77,6 +78,7 @@ class SessionService:
                 "Complete the sessions in order from 1 to 4.", "session_out_of_order", expected
             )
         if active:
+            baseline_service.seed(active.id)
             db.session.commit()
             return active, False
 
@@ -84,6 +86,8 @@ class SessionService:
         session = Session(user_id=user.id, section=section,
                           map_name=selected_map.map_key, map_id=selected_map.id)
         db.session.add(session)
+        db.session.flush()
+        baseline_service.seed(session.id)
         db.session.commit()
         return session, True
 

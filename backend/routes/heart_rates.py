@@ -8,6 +8,7 @@ from flask import (
 )
 
 from app.extensions import db
+from services import baseline_service
 from models.session_closure import SessionClosure, MeasurementBatch
 
 
@@ -152,6 +153,12 @@ def receive_heart_rate(session_id):
             db.session.add(MeasurementBatch(session_id=session_id, batch_id=batch_id,
                 payload=measurements, received=len(heart_rates)))
             db.session.flush()
+
+        attempt = baseline_service.record_batch(session, heart_rates)
+        if attempt is not None and attempt.status != "exposure":
+            db.session.commit()
+            return jsonify({"status":"ok", "session_id":session_id,
+                "received":len(heart_rates), "agents":{"status":"baseline_"+attempt.status,"adaptation":None}}),201
 
         if current_app.config["AGENT_TRANSPORT"] == "redis" and session.baseline_bpm is not None:
             # A confirmação HTTP significa que a amostra e a notificação

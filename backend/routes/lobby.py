@@ -1,6 +1,7 @@
 from flask import Blueprint, jsonify
 
 from models.map_scene import MapScene
+from models.baseline_attempt import BaselineAttempt
 from models.session_closure import SessionClosure
 from app.extensions import db
 from models.user import User
@@ -56,10 +57,15 @@ def active_session(user_id):
         scene = ENTRY_SCENES.get(session.map_name)
     if not scene:
         return jsonify(identity | {"collection_allowed": False, "status": "map_unavailable"}), 409
+    attempt = BaselineAttempt.latest(session.id)
     # Consulta somente leitura: selecionar no jogo não abre nem encerra coleta.
     return jsonify(identity | {
         "collection_allowed": True, "status": "authorized",
         "session_id": session.id, "section": session.section,
         "map_id": session.map_name, "map_name": session.map.name,
         "entry_scene": scene,
+        "baseline_required": attempt is not None,
+        "baseline_status": attempt.status if attempt else "legacy",
+        "baseline_scene": "Baseline Fisiologico" if attempt else None,
+        "exposure_allowed": attempt is None or attempt.status in ("valid","exposure"),
     })

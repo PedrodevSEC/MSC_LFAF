@@ -10,7 +10,7 @@ from models.user import User
 
 class ClosureTests(unittest.TestCase):
     def setUp(self):
-        with patch.multiple(Config, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:", AGENT_TRANSPORT="inline"):
+        with patch.multiple(Config, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:", AGENT_TRANSPORT="inline", BASELINE_PROTOCOL_ENABLED=False):
             self.app = create_app()
         self.context = self.app.app_context(); self.context.push()
         self.client = self.app.test_client()

@@ -1,6 +1,7 @@
 from flask import Blueprint, jsonify, request
 from app.extensions import db
 from models.session_closure import SessionClosure
+from models.baseline_attempt import BaselineAttempt
 from services.session_service import SessionService, SessionStartConflict, SessionProtocolUnavailable
 
 closures_bp = Blueprint("closures", __name__, url_prefix="/sessions")
@@ -41,6 +42,10 @@ def coordinate_closure(session_id):
         closure = SessionClosure(session_id=session_id)
         db.session.add(closure)
     # As confirmações são monotônicas: um reenvio nunca desfaz a outra ponta.
+    attempt = BaselineAttempt.latest(session_id)
+    if attempt and attempt.status != "exposure":
+        attempt.status = "interrupted"
+        attempt.reason = "session_closing_before_exposure"
     if data["ready"]:
         setattr(closure, data["source"] + "_ready", True)
     if closure.app_ready and closure.unity_ready:

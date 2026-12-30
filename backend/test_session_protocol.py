@@ -20,7 +20,7 @@ class SessionProtocolTests(unittest.TestCase):
     def setUp(self):
         # Esta ordem é só um fixture. O protocolo real vem do pesquisador.
         with patch.dict(os.environ, {"SESSION_MAP_ORDER": __import__("json").dumps(MAPS)}):
-            with patch.multiple(Config, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:", AGENT_TRANSPORT="inline"):
+            with patch.multiple(Config, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:", AGENT_TRANSPORT="inline", BASELINE_PROTOCOL_ENABLED=False):
                 self.app = create_app()
         self.client = self.app.test_client()
         self.context = self.app.app_context()
@@ -160,7 +160,7 @@ class SessionProtocolTests(unittest.TestCase):
                     "spider_night_room_01", "spider_basement_01"]
         with patch.dict(os.environ):
             os.environ.pop("SESSION_MAP_ORDER", None)
-            with patch.multiple(Config, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:", AGENT_TRANSPORT="inline"):
+            with patch.multiple(Config, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:", AGENT_TRANSPORT="inline", BASELINE_PROTOCOL_ENABLED=False):
                 app = create_app()
         with app.app_context():
             self.assertEqual([item.map_key for item in Map.protocol()], expected)

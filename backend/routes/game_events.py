@@ -4,6 +4,7 @@ import json
 from flask import Blueprint, jsonify, request
 
 from app.extensions import db
+from services.detailed_event_service import validate_detailed_event
 from models.game_event import GameEvent
 from models.map_scene import MapScene
 from services.session_service import SessionService
@@ -52,7 +53,13 @@ def record_game_event(session_id):
             return jsonify({"error": "event_id already exists with different data"}), 409
         return jsonify(existing.to_dict()), 200
 
-    if session.ended_at is not None:
+    detailed = "schema_version" in data
+    if detailed:
+        validation = validate_detailed_event(session, {**payload, "data": data}, occurred_at)
+        if validation:
+            error, status = validation
+            return jsonify({"error": error}), status
+    elif session.ended_at is not None:
         return jsonify({"error": "Session already finished"}), 409
 
     scene = None

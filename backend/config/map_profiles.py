@@ -44,6 +44,11 @@ def load_map_profiles():
     # Cada perfil começa na configuração da cena. Os demais níveis são
     # valores de ensaio e ficam dentro dos limites do executor correspondente.
     profiles = {
+        # Na bancada, as rotas controlam a proximidade. O catálogo só muda
+        # a quantidade e mantém os demais parâmetros da cena inicial.
+        "spider_puzzles_01": spider_profile(
+            1, *(spider_parameters(count, 1, 0, .075) for count in (3, 4, 5))
+        ),
         "spider_room_01": spider_profile(
             1, spider_parameters(3, .85, .6, .08),
             spider_parameters(5, 1, 0, .10),

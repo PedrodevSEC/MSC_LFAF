@@ -99,4 +99,7 @@ def create_app():
     app.register_blueprint(maps_bp)
     app.register_blueprint(lobby_bp)
 
+    from services.session_recovery import recovery_command
+    app.cli.add_command(recovery_command)
+
     return app

@@ -2,6 +2,7 @@ from app.extensions import db
 from models.session import Session
 from models.map import Map
 from models.user import User
+from models.session_closure import SessionClosure
 from services import baseline_service
 
 
@@ -78,6 +79,13 @@ class SessionService:
                 "Complete the sessions in order from 1 to 4.", "session_out_of_order", expected
             )
         if active:
+            # Retomar a coleta não pode contradizer o bloqueio visto no lobby.
+            # Os últimos lotes ainda podem ser drenados pela rota de batimentos.
+            if db.session.get(SessionClosure, active.id) is not None:
+                raise SessionStartConflict(
+                    "A sessão está em encerramento pendente. Não é possível reiniciar a coleta.",
+                    "session_closing", active.section,
+                )
             baseline_service.seed(active.id)
             db.session.commit()
             return active, False
